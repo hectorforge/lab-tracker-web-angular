@@ -5,19 +5,107 @@ import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { WorkstationService } from '../core/services/workstation.service';
 import { LaboratorioService } from '../core/services/laboratorio.service';
+import { EquipoService } from '../core/services/equipo.service';
 import { NotifyService } from '../core/services/notify.service';
 import { ConfirmService } from '../shared/confirm-dialog';
 import { StatusChip } from '../shared/status-chip';
 import { PageHeader } from '../shared/page-header';
 import { PuestoDialog } from './puesto-dialog';
-import { Laboratorio, Workstation } from '../core/models/modelos';
+import { Equipo, Laboratorio, Workstation } from '../core/models/modelos';
+
+@Component({
+  selector: 'app-puesto-equipos-dialog',
+  imports: [MatDialogModule, MatButtonModule, MatIconModule, MatProgressBarModule, StatusChip],
+  template: `
+    <div class="p-6 max-w-2xl w-full space-y-5">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-ink">{{ data.codigo }}</span>
+            <app-status-chip [valor]="data.estado" />
+          </div>
+          <h2 class="text-lg font-bold text-ink mt-1">Equipos asignados a la mesa</h2>
+          <p class="text-xs text-muted">{{ data.ubicacion_interna }}</p>
+        </div>
+
+        <button mat-icon-button type="button" (click)="dialogRef.close()">
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+
+      @if (cargando()) {
+        <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+      } @else if (equipos().length === 0) {
+        <p class="text-xs text-muted py-8 text-center bg-slate-50 rounded-xl">
+          Esta mesa no tiene equipos asignados actualmente.
+        </p>
+      } @else {
+        <div class="max-h-96 overflow-y-auto space-y-3 pr-1">
+          @for (eq of equipos(); track eq.id) {
+            <div class="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/40 flex items-start gap-3.5">
+              @if (eq.url_imagen) {
+                <img
+                  [src]="eq.url_imagen"
+                  [alt]="eq.codigo_patrimonial"
+                  class="w-16 h-16 rounded-lg object-cover border border-slate-200 shrink-0" />
+              } @else {
+                <div class="w-16 h-16 rounded-lg bg-slate-200/70 text-slate-500 flex items-center justify-center shrink-0">
+                  <mat-icon>devices</mat-icon>
+                </div>
+              }
+
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <span class="font-mono text-xs font-bold text-ink">{{ eq.codigo_patrimonial }}</span>
+                  <app-status-chip [valor]="eq.estado" />
+                </div>
+                <p class="text-sm font-semibold text-ink">
+                  {{ eq.marca }} {{ eq.modelo }}
+                  @if (eq.categoria) {
+                    <span class="text-xs font-normal text-muted">· {{ eq.categoria }}</span>
+                  }
+                </p>
+                <p class="text-xs text-muted">{{ eq.caracteristicas }}</p>
+                @if (eq.numero_serie) {
+                  <p class="text-[11px] font-mono text-muted">Serie: {{ eq.numero_serie }}</p>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      }
+
+      <div class="flex justify-end pt-2">
+        <button mat-flat-button type="button" (click)="dialogRef.close()">Cerrar</button>
+      </div>
+    </div>
+  `,
+})
+export class PuestoEquiposDialog implements OnInit {
+  dialogRef = inject(MatDialogRef<PuestoEquiposDialog>);
+  data = inject<Workstation>(MAT_DIALOG_DATA);
+  private equipoService = inject(EquipoService);
+
+  equipos = signal<Equipo[]>([]);
+  cargando = signal(true);
+
+  ngOnInit() {
+    this.equipoService.getByWorkstation(this.data.id, { pagina: 1, tamano_pagina: 100 }).subscribe({
+      next: (res) => {
+        this.equipos.set(res.items);
+        this.cargando.set(false);
+      },
+      error: () => this.cargando.set(false),
+    });
+  }
+}
 
 @Component({
   selector: 'app-puestos',
@@ -115,10 +203,17 @@ import { Laboratorio, Workstation } from '../core/models/modelos';
             <ng-container matColumnDef="acciones">
               <th mat-header-cell *matHeaderCellDef class="text-right! font-semibold!">Acciones</th>
               <td mat-cell *matCellDef="let el" class="text-right!">
-                <button mat-icon-button matTooltip="Editar puesto" (click)="abrirDialogo(el)">
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Ver equipos, detalles y foto"
+                  (click)="verEquipos(el)">
+                  <mat-icon class="text-slate-600!">devices</mat-icon>
+                </button>
+                <button mat-icon-button type="button" matTooltip="Editar puesto" (click)="abrirDialogo(el)">
                   <mat-icon class="text-primary!">edit</mat-icon>
                 </button>
-                <button mat-icon-button matTooltip="Eliminar puesto" (click)="eliminar(el)">
+                <button mat-icon-button type="button" matTooltip="Eliminar puesto" (click)="eliminar(el)">
                   <mat-icon class="text-danger!">delete</mat-icon>
                 </button>
               </td>
@@ -236,6 +331,13 @@ export class Puestos implements OnInit {
           this.notify.error(err);
         },
       });
+  }
+
+  verEquipos(puesto: Workstation) {
+    this.dialog.open(PuestoEquiposDialog, {
+      data: puesto,
+      maxWidth: '95vw',
+    });
   }
 
   abrirDialogo(puesto?: Workstation) {
