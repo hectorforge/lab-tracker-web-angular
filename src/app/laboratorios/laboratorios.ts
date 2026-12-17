@@ -5,18 +5,105 @@ import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { LaboratorioService } from '../core/services/laboratorio.service';
+import { WorkstationService } from '../core/services/workstation.service';
 import { AuthService } from '../core/services/auth.service';
 import { NotifyService } from '../core/services/notify.service';
 import { ConfirmService } from '../shared/confirm-dialog';
 import { StatusChip } from '../shared/status-chip';
 import { PageHeader } from '../shared/page-header';
 import { LaboratorioDialog } from './laboratorio-dialog';
-import { Laboratorio } from '../core/models/modelos';
+import { Laboratorio, Workstation } from '../core/models/modelos';
+
+@Component({
+  selector: 'app-laboratorio-detalle-dialog',
+  imports: [MatDialogModule, MatButtonModule, MatIconModule, MatProgressBarModule, StatusChip],
+  template: `
+    <div class="p-6 max-w-2xl w-full space-y-5">
+      <div class="flex items-start justify-between gap-4">
+        <div class="flex items-center gap-3.5">
+          @if (data.url_imagen) {
+            <img
+              [src]="data.url_imagen"
+              [alt]="data.nombre"
+              class="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0" />
+          } @else {
+            <div class="w-16 h-16 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <mat-icon class="text-3xl! w-8! h-8!">science</mat-icon>
+            </div>
+          }
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-ink">{{ data.codigo }}</span>
+              <app-status-chip [valor]="data.estado" />
+            </div>
+            <h2 class="text-lg font-bold text-ink mt-1">{{ data.nombre }}</h2>
+            <p class="text-xs text-muted">{{ data.ubicacion }} · Capacidad: {{ data.capacidad_workstations }} puestos</p>
+          </div>
+        </div>
+
+        <button mat-icon-button type="button" (click)="dialogRef.close()">
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+
+      <div class="border-t border-slate-100 pt-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-ink flex items-center gap-1.5">
+            <mat-icon class="text-base! w-4! h-4! text-primary!">desktop_windows</mat-icon>
+            <span>Mesas / Puestos registrados ({{ mesas().length }})</span>
+          </h3>
+        </div>
+
+        @if (cargando()) {
+          <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+        } @else if (mesas().length === 0) {
+          <p class="text-xs text-muted py-6 text-center bg-slate-50 rounded-xl">
+            No hay mesas registradas en este laboratorio.
+          </p>
+        } @else {
+          <div class="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-200/80 rounded-xl">
+            @for (mesa of mesas(); track mesa.id) {
+              <div class="px-4 py-2.5 flex items-center justify-between gap-3 text-sm hover:bg-slate-50/70">
+                <div>
+                  <span class="font-mono font-bold text-ink">{{ mesa.codigo }}</span>
+                  <span class="text-muted text-xs ml-2">{{ mesa.ubicacion_interna }}</span>
+                </div>
+                <app-status-chip [valor]="mesa.estado" />
+              </div>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="flex justify-end pt-2">
+        <button mat-flat-button type="button" (click)="dialogRef.close()">Cerrar</button>
+      </div>
+    </div>
+  `,
+})
+export class LaboratorioDetalleDialog implements OnInit {
+  dialogRef = inject(MatDialogRef<LaboratorioDetalleDialog>);
+  data = inject<Laboratorio>(MAT_DIALOG_DATA);
+  private wsService = inject(WorkstationService);
+
+  mesas = signal<Workstation[]>([]);
+  cargando = signal(true);
+
+  ngOnInit() {
+    this.wsService.getByLaboratorio(this.data.id, { pagina: 1, tamano_pagina: 100 }).subscribe({
+      next: (res) => {
+        this.mesas.set(res.items);
+        this.cargando.set(false);
+      },
+      error: () => this.cargando.set(false),
+    });
+  }
+}
 
 @Component({
   selector: 'app-laboratorios',
@@ -134,16 +221,27 @@ import { Laboratorio } from '../core/models/modelos';
               <td mat-cell *matCellDef="let el" class="text-right!">
                 <button
                   mat-icon-button
-                  matTooltip="Editar laboratorio"
-                  (click)="abrirDialogo(el)">
-                  <mat-icon class="text-primary!">edit</mat-icon>
+                  type="button"
+                  matTooltip="Ver detalle, foto y mesas"
+                  (click)="verDetalle(el)">
+                  <mat-icon class="text-slate-600!">visibility</mat-icon>
                 </button>
-                <button
-                  mat-icon-button
-                  matTooltip="Eliminar laboratorio"
-                  (click)="eliminar(el)">
-                  <mat-icon class="text-danger!">delete</mat-icon>
-                </button>
+                @if (puedeGestionar()) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    matTooltip="Editar laboratorio"
+                    (click)="abrirDialogo(el)">
+                    <mat-icon class="text-primary!">edit</mat-icon>
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    matTooltip="Eliminar laboratorio"
+                    (click)="eliminar(el)">
+                    <mat-icon class="text-danger!">delete</mat-icon>
+                  </button>
+                }
               </td>
             </ng-container>
 
@@ -196,11 +294,7 @@ export class Laboratorios implements OnInit {
 
   puedeGestionar = computed(() => this.auth.tieneRol('admin', 'gestion_laboratorios'));
 
-  columnas = computed(() =>
-    this.puedeGestionar()
-      ? ['codigo', 'nombre', 'ubicacion', 'capacidad', 'estado', 'acciones']
-      : ['codigo', 'nombre', 'ubicacion', 'capacidad', 'estado']
-  );
+  columnas = computed(() => ['codigo', 'nombre', 'ubicacion', 'capacidad', 'estado', 'acciones']);
 
   ngOnInit() {
     this.cargar();
@@ -236,6 +330,13 @@ export class Laboratorios implements OnInit {
     this.pagina.set(ev.pageIndex + 1);
     this.tamanoPagina.set(ev.pageSize);
     this.cargar();
+  }
+
+  verDetalle(lab: Laboratorio) {
+    this.dialog.open(LaboratorioDetalleDialog, {
+      data: lab,
+      maxWidth: '95vw',
+    });
   }
 
   abrirDialogo(lab?: Laboratorio) {

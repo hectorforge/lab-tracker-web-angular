@@ -337,6 +337,7 @@ export class Reportes implements OnInit {
   private api = inject(ApiService);
   private notify = inject(NotifyService);
 
+  
   laboratorios = signal<Laboratorio[]>([]);
   equipos = signal<Equipo[]>([]);
   horarios = signal<HorarioOpcion[]>([]);
